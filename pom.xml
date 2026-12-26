@@ -43,6 +43,8 @@
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 		<java.version>25</java.version>
+		<aws-advanced-jdbc-wrapper.version>4.8.0</aws-advanced-jdbc-wrapper.version>
+		<aws-sdk.version>2.61.7</aws-sdk.version>
 	</properties>
 
 	<dependencies>
@@ -70,6 +72,23 @@
 		<dependency>
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
+			<scope>runtime</scope>
+		</dependency>
+		<!--
+			Used by the "iam" profile: the AWS Advanced JDBC Wrapper (software.amazon.jdbc.Driver) wraps the
+			postgres driver and logs in with an IAM token instead of a password. Its IAM plugin creates
+			that token with the AWS SDK, which the wrapper only declares as an optional dependency.
+		-->
+		<dependency>
+			<groupId>software.amazon.jdbc</groupId>
+			<artifactId>aws-advanced-jdbc-wrapper</artifactId>
+			<version>${aws-advanced-jdbc-wrapper.version}</version>
+			<scope>runtime</scope>
+		</dependency>
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>rds</artifactId>
+			<version>${aws-sdk.version}</version>
 			<scope>runtime</scope>
 		</dependency>
 		<dependency>

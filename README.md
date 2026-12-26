@@ -201,6 +201,18 @@ To run the application together with a postgres database, build the image locall
 docker compose up
 ```
 
+## IAM database authentication (AWS)
+
+The `iam` profile connects to Postgres on RDS or Aurora with an IAM token instead of a password. It uses the [AWS Advanced JDBC Wrapper](https://github.com/aws/aws-advanced-jdbc-wrapper) (`software.amazon.jdbc.Driver`), which is part of the image, and takes the AWS credentials from the environment it runs in, for example the ECS task role.
+
+```
+SPRING_PROFILES_ACTIVE=iam
+SPRING_DATASOURCE_URL=jdbc:aws-wrapper:postgresql://<rds endpoint>:5432/employee_db
+SPRING_DATASOURCE_USERNAME=<database user>
+```
+
+The role needs `rds-db:connect` for the database user, and the database user needs the `rds_iam` role. The region is read from the RDS endpoint; when the URL uses another host name (a custom DNS name, a proxy), add `?iamRegion=<region>&iamHost=<rds endpoint>` to the URL.
+
 ## H2
 By default the application uses an H2 database. The h2 console is enabled at http://localhost:8080/h2-console.
 

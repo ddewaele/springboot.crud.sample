@@ -1,0 +1,24 @@
+# Postgres on RDS / Aurora with IAM database authentication instead of a password.
+# The AWS Advanced JDBC Wrapper asks AWS for a short-lived token on every new connection, using the
+# credentials of the environment it runs in (for example the ECS task role). That role needs
+# rds-db:connect for the database user, and the database user needs the rds_iam role.
+#
+# Override the connection for the real database:
+#   SPRING_DATASOURCE_URL=jdbc:aws-wrapper:postgresql://<rds endpoint>:5432/employee_db
+#   SPRING_DATASOURCE_USERNAME=<database user>
+spring:
+  datasource:
+    driver-class-name: software.amazon.jdbc.Driver
+    url: jdbc:aws-wrapper:postgresql://localhost:5432/employee_db
+    username: employee_db_user
+    hikari:
+      data-source-properties:
+        wrapperPlugins: iam
+        # IAM authentication is only accepted over TLS
+        sslmode: require
+  jpa:
+    hibernate:
+      ddl-auto: update
+  sql:
+    init:
+      platform: POSTGRESQL
