@@ -6,6 +6,14 @@ spring:
   jpa:
     hibernate:
       ddl-auto: update
+    properties:
+      hibernate:
+        # Keep the tables in a schema of their own instead of "public". From PostgreSQL 15 on, only
+        # the database owner may create objects in "public"; a user that merely has privileges on
+        # the database can still create its own schema, which Hibernate does here on startup.
+        default_schema: crud
+        hbm2ddl:
+          create_namespaces: true
     show-sql: true
   sql:
     init:
