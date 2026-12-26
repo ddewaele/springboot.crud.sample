@@ -201,6 +201,8 @@ To run the application together with a postgres database, build the image locall
 docker compose up
 ```
 
+With the `postgres` and `iam` profiles the tables live in a schema called `crud`, which the application creates on startup, and not in `public`. From PostgreSQL 15 on, only the owner of a database may create objects in `public`, so a database user that was merely granted privileges on the database could not create the tables there. Creating a schema of its own only needs the `CREATE` privilege on the database.
+
 ## IAM database authentication (AWS)
 
 The `iam` profile connects to Postgres on RDS or Aurora with an IAM token instead of a password. It uses the [AWS Advanced JDBC Wrapper](https://github.com/aws/aws-advanced-jdbc-wrapper) (`software.amazon.jdbc.Driver`), which is part of the image, and takes the AWS credentials from the environment it runs in, for example the ECS task role.
