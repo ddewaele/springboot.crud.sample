@@ -1,0 +1,31 @@
+name: docker-publish
+
+# Builds the multi-arch (arm64 + amd64) image with Jib and pushes it to Docker Hub.
+# Runs for every release tag created by the maven-release-plugin, or manually.
+# Requires the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
+on:
+  push:
+    tags: ['springboot.crud.sample-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '25'
+          cache: maven
+      - name: Build and push image
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: >
+          ./mvnw -B -ntp package jib:build
+          -Djib.to.auth.username="$DOCKERHUB_USERNAME"
+          -Djib.to.auth.password="$DOCKERHUB_TOKEN"
