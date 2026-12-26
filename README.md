@@ -44,17 +44,35 @@ The artifact is published as `com.github.ddewaele:springboot.crud.sample` throug
    gpg --list-secret-keys --keyid-format long
    gpg --keyserver keyserver.ubuntu.com --send-keys <KEY_ID>
    ```
+4. On macOS, install a passphrase dialog for GPG, otherwise GPG has no way to ask for the passphrase of the key:
+   ```
+   brew install pinentry-mac
+   echo "pinentry-program /opt/homebrew/bin/pinentry-mac" >> ~/.gnupg/gpg-agent.conf
+   gpgconf --kill gpg-agent
+   ```
+5. The release pushes commits and a tag to GitHub, using the URL in the `<scm>` section of `pom.xml` (HTTPS). Make sure git can push to the repository with the account that owns it, for example with `gh auth login` followed by `gh auth setup-git`.
 
 ### Releasing from the command line
 
+Run the release from an up to date `master` with no uncommitted changes:
+
 ```
-./mvnw release:prepare
-./mvnw release:perform
+echo test | gpg --clearsign > /dev/null
+./mvnw -B release:prepare
+./mvnw -B release:perform
 ```
+
+The first command unlocks the GPG key: it asks for the passphrase and the GPG agent then keeps the key unlocked for 10 minutes. This step is required. The release runs its build in batch mode, and in batch mode the signing plugin does not let GPG prompt, so with a locked key the release fails with `gpg: signing failed: No pinentry`. If that happens, unlock the key and run `./mvnw -B release:perform` again; it continues with the tag that was already created.
+
+`-B` (batch mode) accepts the default versions without prompting: the current version without `-SNAPSHOT` as the release version, and the next patch version as the new snapshot. To choose them yourself add `-DreleaseVersion=1.0.0 -DdevelopmentVersion=1.1.0-SNAPSHOT`.
 
 `release:prepare` sets the release version, commits, creates the tag `springboot.crud.sample-<version>`, moves to the next snapshot version and pushes all of that to GitHub. `release:perform` checks out the tag, builds it with the `release` profile (which signs the artifacts) and uploads the bundle to the Central Portal.
 
 The upload is validated and then waits in the portal under *Deployments* until you click *Publish*. Set `autoPublish` to `true` in the plugin configuration in `pom.xml` to skip that manual step.
+
+![A validated deployment in the Central Portal, waiting to be published](docs/images/maven-central-deployment.png)
+
+A published version cannot be changed or removed. Use *Drop* instead of *Publish* if something is wrong with the deployment.
 
 To check the release build without signing or uploading anything:
 ```
@@ -62,6 +80,41 @@ To check the release build without signing or uploading anything:
 ```
 
 Snapshots can be published with `./mvnw deploy`, after enabling snapshots for the namespace in the portal.
+
+If a release has to be abandoned before anything was pushed, `./mvnw release:clean` removes the `release.properties` and `pom.xml.releaseBackup` files that the release plugin leaves behind.
+
+### Releasing from GitHub
+
+The `release` workflow (`.github/workflows/release.yml`) turns every push to `master`, so every merged pull request, into a release:
+
+1. `release:prepare` sets the release version, tags it and moves `master` to the next snapshot version.
+2. `release:perform` builds the tag, signs it and uploads it to Maven Central. It is published immediately (`autoPublish`), without the manual *Publish* click, and a published version cannot be removed.
+3. The multi-arch image of the tagged version is pushed to Docker Hub.
+
+A pipeline has no keychain, no GPG agent with an unlocked key and nobody to type a passphrase, so the credentials are handed to the build as repository secrets:
+
+| Secret | Content |
+| --- | --- |
+| `MAVEN_CENTRAL_USERNAME` | user name of the Central Portal user token |
+| `MAVEN_CENTRAL_PASSWORD` | password of the Central Portal user token |
+| `GPG_PRIVATE_KEY` | the private signing key |
+| `GPG_PASSPHRASE` | the passphrase of that key |
+| `DOCKERHUB_USERNAME` | the Docker Hub user name |
+| `DOCKERHUB_TOKEN` | a Docker Hub access token with read and write permission |
+
+Setting them from the command line:
+```
+gpg --list-secret-keys --keyid-format long          # the key id is the part after "sec rsa3072/"
+gpg --armor --export-secret-keys <KEY_ID> | gh secret set GPG_PRIVATE_KEY
+gh secret set GPG_PASSPHRASE
+gh secret set MAVEN_CENTRAL_USERNAME
+gh secret set MAVEN_CENTRAL_PASSWORD
+```
+The last three commands prompt for the value. The Central user name and password are the ones in the `central` server entry of `~/.m2/settings.xml`.
+
+How the workflow uses them: `actions/setup-java` imports the GPG key and generates a `settings.xml` with a `central` server entry that refers to the `MAVEN_CENTRAL_USERNAME` and `MAVEN_CENTRAL_PASSWORD` environment variables. The signing plugin reads the passphrase from the `MAVEN_GPG_PASSPHRASE` environment variable, so GPG never needs to prompt.
+
+The two commits and the tag that the workflow pushes do not start another run, because pushes made with the workflow's own token never trigger workflows. For the same reason the `docker-publish` workflow does not run for these tags; the image is pushed by the `release` workflow itself. A release made by hand with `./mvnw release:prepare` is skipped by the `release` workflow, based on its `[maven-release-plugin]` commit message.
 
 ## Docker
 The image is called `springboot.crud.sample` and is available on [Docker HUB](https://hub.docker.com/r/ddewaele/springboot.crud.sample/). It is a multi-arch image (`linux/arm64` and `linux/amd64`), so the same tag runs on Apple Silicon and on Intel/AMD machines.
@@ -92,7 +145,15 @@ To push the image for a released version, check out its tag first (`git checkout
 
 ### Pushing to Docker Hub from GitHub
 
-The `docker-publish` workflow (`.github/workflows/docker-publish.yml`) builds and pushes the multi-arch image. It runs for every `springboot.crud.sample-*` tag, so a `./mvnw release:prepare` triggers it, and it can be started by hand from the *Actions* tab.
+Releases made by the `release` workflow push the image as part of that workflow (see "Releasing from GitHub").
+
+The `docker-publish` workflow (`.github/workflows/docker-publish.yml`) covers the other cases. It runs for every `springboot.crud.sample-*` tag pushed from a developer machine, so a `./mvnw release:prepare` on the command line triggers it, and it can be started by hand from the *Actions* tab.
+
+![GitHub Actions runs after a release: the build of both release commits and the docker-publish run for the tag](docs/images/github-actions-runs.png)
+
+After the run the new version and `latest` are on Docker Hub:
+
+![Tags on Docker Hub after the release](docs/images/docker-hub-tags.png)
 
 It needs two repository secrets (*Settings* > *Secrets and variables* > *Actions*):
 
