@@ -1,0 +1,58 @@
+name: release
+
+# Every push to master (so every merge) becomes a release:
+#   1. maven-release-plugin sets the release version, tags it and moves master to the next snapshot
+#   2. the tagged version is signed and published to Maven Central
+#   3. the multi-arch (arm64 + amd64) image of the tagged version is pushed to Docker Hub
+#
+# Requires the repository secrets MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD,
+# GPG_PRIVATE_KEY, GPG_PASSPHRASE, DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # The commits of a release made by hand (./mvnw release:prepare) must not start another release.
+    # The commits this job pushes itself use the GITHUB_TOKEN, which never triggers workflows.
+    if: "!startsWith(github.event.head_commit.message, '[maven-release-plugin]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '25'
+          cache: maven
+          server-id: central
+          server-username: MAVEN_CENTRAL_USERNAME
+          server-password: MAVEN_CENTRAL_PASSWORD
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Release to Maven Central
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        # autoPublish: publish straight away instead of waiting for a click in the Central Portal
+        run: ./mvnw -B -ntp release:prepare release:perform -Darguments="-ntp -DautoPublish=true"
+      - name: Push image to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        # target/checkout holds the tagged release that release:perform has just built
+        run: >
+          ./mvnw -B -ntp -f target/checkout/pom.xml package jib:build -DskipTests
+          -Djib.to.auth.username="$DOCKERHUB_USERNAME"
+          -Djib.to.auth.password="$DOCKERHUB_TOKEN"
