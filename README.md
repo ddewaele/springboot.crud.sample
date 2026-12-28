@@ -272,3 +272,60 @@ See the `parse.sh`
 
 ## Testing
 
+The application exposes the employees as a REST resource (Spring Data REST). The examples below use `curl` against a local instance on port 8080.
+
+```
+# is the application up
+curl http://localhost:8080/actuator/health
+
+# list the employees
+curl http://localhost:8080/employees
+
+# create one
+curl -X POST http://localhost:8080/employees \
+  -H 'Content-Type: application/json' \
+  -d '{"firstName":"Ada","lastName":"Lovelace","email":"ada@example.com"}'
+
+# fetch, update and delete it
+curl http://localhost:8080/employees/1
+curl -X PATCH http://localhost:8080/employees/1 \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"ada.lovelace@example.com"}'
+curl -X DELETE http://localhost:8080/employees/1
+```
+
+A `201` on the `POST` and the new employee in the list show that the application can write to its database. With the `postgres` and `iam` profiles a `500` on `/employees` while the health check says `UP` usually means the table could not be created; look for `Error executing DDL` in the startup log.
+
+When the application runs under a context path (for example `SERVER_SERVLET_CONTEXT_PATH=/api`), put that path in front: `http://localhost:8080/api/employees`, `http://localhost:8080/api/actuator/health`.
+
+### Testing on AWS
+
+When the application runs behind an internal load balancer it has no public address. You can still reach it from your own machine through a host inside the VPC that is managed by Systems Manager (a bastion), without opening any port to the internet.
+
+You need the AWS CLI with the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), credentials that may start a session on the bastion, and a bastion that is allowed to reach the load balancer on its listener port.
+
+Open a tunnel and leave it running:
+
+```
+aws ssm start-session --target <bastion instance id> \
+  --document-name AWS-StartPortForwardingSessionToRemoteHost \
+  --parameters host=<internal load balancer DNS name>,portNumber=80,localPortNumber=8080
+```
+
+The load balancer is now available on `localhost:8080`, so the commands above work unchanged from a second terminal. Add the context path when the load balancer routes on one:
+
+```
+curl http://localhost:8080/api/actuator/health
+curl http://localhost:8080/api/employees
+```
+
+Use `portNumber=443` and `curl -k https://localhost:8080/...` when the load balancer only listens on HTTPS; `-k` is needed because the certificate is not issued for `localhost`.
+
+You can also run `curl` on the bastion itself:
+
+```
+aws ssm start-session --target <bastion instance id>
+curl http://<internal load balancer DNS name>/api/employees
+```
+
+When a request fails, the reason is in the container's output. On ECS that is the **Logs** tab of the task, or the task's log stream in CloudWatch Logs; the last `Caused by` line of a stack trace is usually the root cause.
